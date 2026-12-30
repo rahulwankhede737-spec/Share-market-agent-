@@ -1,8 +1,13 @@
 import streamlit as st
 import yfinance as yf
 import requests
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 st.title("Share Market Agent")
+
+def abhi():
+    return datetime.now(ZoneInfo("Asia/Kolkata"))
 
 def rsi_nikalo(data):
     badlav = data["Close"].diff()
@@ -122,6 +127,62 @@ def fii_dii():
             dii = net
     return fii, dii
 
+if "trades" not in st.session_state:
+    st.session_state["trades"] = []
+
+def trade_banao(prakar, naam, side, entry, sl, t1, t2, expiry, execute=True, check_symbol=None):
+    samay = abhi()
+    pehchan = prakar + naam + side + samay.strftime("%Y-%m-%d")
+    trade = {
+        "pehchan": pehchan,
+        "prakar": prakar,
+        "naam": naam,
+        "side": side,
+        "entry": round(float(entry), 2),
+        "sl": round(float(sl), 2),
+        "t1": round(float(t1), 2),
+        "t2": round(float(t2), 2),
+        "bana": samay.strftime("%d-%m-%Y %I:%M %p"),
+        "expiry": str(expiry),
+        "execute": "EXECUTE KARO" if execute else "WAIT KARO, ABHI NAHI",
+        "status": "CHAL RAHA HAI",
+        "check_symbol": check_symbol,
+    }
+    if not any(t["pehchan"] == pehchan for t in st.session_state["trades"]):
+        st.session_state["trades"].append(trade)
+    st.write("Trade bana:", trade["bana"])
+    st.write("Execution:", trade["execute"])
+    st.write("Expiry:", trade["expiry"])
+    st.write("Entry:", trade["entry"], "| SL:", trade["sl"], "| Target 1:", trade["t1"], "| Target 2:", trade["t2"])
+    return trade
+
+def status_check(trade):
+    if trade["status"] in ["TARGET DONE", "SL DONE"]:
+        return trade["status"]
+    if not trade["check_symbol"]:
+        return trade["status"]
+    try:
+        d = yf.Ticker(trade["check_symbol"]).history(period="5d", interval="15m")
+        if d.empty:
+            return trade["status"]
+        high = d["High"].max()
+        low = d["Low"].min()
+        price = d["Close"].iloc[-1]
+        if trade["side"] == "BUY":
+            if high >= trade["t1"]:
+                trade["status"] = "TARGET DONE"
+            elif low <= trade["sl"]:
+                trade["status"] = "SL DONE"
+        else:
+            if low <= trade["t1"]:
+                trade["status"] = "TARGET DONE"
+            elif high >= trade["sl"]:
+                trade["status"] = "SL DONE"
+        trade["abhi_price"] = round(float(price), 2)
+    except Exception:
+        pass
+    return trade["status"]
+
 INDEX = [
     ("NIFTY", "^NSEI", "NIFTY", 50, ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "ITC", "LT", "SBIN", "BHARTIARTL", "AXISBANK"]),
     ("SENSEX", "^BSESN", None, 100, ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "ITC", "LT", "SBIN", "BHARTIARTL", "AXISBANK"]),
@@ -130,7 +191,7 @@ INDEX = [
     ("FINNIFTY", "NIFTY_FIN_SERVICE.NS", "FINNIFTY", 50, ["HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK", "BAJFINANCE", "BAJAJFINSV", "SBILIFE", "HDFCLIFE", "SHRIRAMFIN"]),
 ]
 
-tab0, tab1, tab2, tab3, tab4 = st.tabs(["Aaj Ka Bazaar", "Best Trade", "Share Check", "Top Share", "Long Term"])
+tab0, tab1, tab2, tab3, tab4, tab5 = st.tabs(["Aaj Ka Bazaar", "Best Trade", "Share Check", "Top Share", "Long Term", "Weekly Report"])
 
 with tab0:
     st.write("Sirf NIFTY aur SENSEX, saari jaanch ke baad trend, range, support, resistance")
@@ -151,7 +212,7 @@ with tab0:
                 global_wajah.append("VIX tezi se badh raha hai")
             elif vix_b < -5:
                 global_number += 1
-                global_wajah.append("VIX ghat raha hai, shaanti aa rahi hai")
+                global_wajah.append("VIX ghat raha hai")
         for naam_g, sym in [("Rupya Dollar ke saamne", "USDINR=X"), ("Brent Crude tel", "BZ=F"), ("Dollar Index", "DX-Y.NYB"), ("US Bond Yield 10 saal", "^TNX")]:
             daam, b = badhat(sym)
             if b is None:
@@ -159,21 +220,19 @@ with tab0:
             st.write(naam_g + ":", round(daam, 2), "|", round(b, 2), "%")
             if b > 0.5:
                 global_number -= 1
-                global_wajah.append(naam_g + " badhna Bharat ke bazaar ke liye bura hai")
+                global_wajah.append(naam_g + " badhna bura hai")
             elif b < -0.5:
                 global_number += 1
-                global_wajah.append(naam_g + " ghatna Bharat ke bazaar ke liye achha hai")
+                global_wajah.append(naam_g + " ghatna achha hai")
         try:
             fii, dii = fii_dii()
             st.write("Kal FII:", round(fii, 2), "crore", "kharida" if fii > 0 else "becha")
             st.write("Kal DII:", round(dii, 2), "crore", "kharida" if dii > 0 else "becha")
             global_number += 1 if fii + dii > 0 else -1 if fii + dii < 0 else 0
-            global_wajah.append("FII DII milakar " + ("kharid rahe hain" if fii + dii > 0 else "bech rahe hain"))
         except Exception:
             st.warning("FII DII data abhi nahi mila")
         st.write("Duniya ka asar number:", global_number)
         st.write("Wajah:", ", ".join(global_wajah) if global_wajah else "koi bada asar nahi")
-        st.write("---")
         summary = []
         for naam_i, sym, oi_sym in [("NIFTY", "^NSEI", "NIFTY"), ("SENSEX", "^BSESN", None)]:
             try:
@@ -192,24 +251,18 @@ with tab0:
                 ema21 = aaj["Close"].ewm(span=21).mean().iloc[-1]
                 min15 = 2 if ema9 > ema21 else -2
                 min15 += 1 if spot > aaj["Open"].iloc[0] else -1
-                if aaj["Volume"].sum() > 0:
-                    vwap = (aaj["Close"] * aaj["Volume"]).sum() / aaj["Volume"].sum()
-                else:
-                    vwap = aaj["Close"].mean()
+                vwap = (aaj["Close"] * aaj["Volume"]).sum() / aaj["Volume"].sum() if aaj["Volume"].sum() > 0 else aaj["Close"].mean()
                 vwap_num = 1 if spot > vwap else -1
                 kal = daily.iloc[-2]
                 pivot = (kal["High"] + kal["Low"] + kal["Close"]) / 3
                 rukawat1 = 2 * pivot - kal["Low"]
                 rukawat2 = pivot + kal["High"] - kal["Low"]
-                rukawat3 = kal["High"] + 2 * (pivot - kal["Low"])
                 sahara1 = 2 * pivot - kal["High"]
                 sahara2 = pivot - kal["High"] + kal["Low"]
-                sahara3 = kal["Low"] - 2 * (kal["High"] - pivot)
                 oi_num = 0
                 oi_sahara = None
                 oi_rukawat = None
                 pcr = None
-                max_pain = None
                 if oi_sym:
                     try:
                         records = oi_data(oi_sym)
@@ -237,60 +290,38 @@ with tab0:
                             oi_num -= 2
                         oi_num += 1 if pe_badlav > ce_badlav else -1
                     except Exception:
-                        st.write(naam_i, "OI data nahi mila")
+                        pass
                 total = m + w + dnum + min15 + vwap_num + oi_num + global_number
-                bada_trend = m + w + dnum
                 st.subheader(naam_i + " Spot " + str(round(spot, 2)))
                 st.write("Monthly:", m, "| Weekly:", w, "| Daily:", dnum, "| 15min:", min15)
-                st.write("VWAP:", round(vwap, 2), "| VWAP se", "upar hai" if spot > vwap else "neeche hai")
-                st.write("OI number:", oi_num, "| PCR:", round(pcr, 2) if pcr else "data nahi", "| OI Sahara:", oi_sahara if oi_sahara else "data nahi", "| OI Rukawat:", oi_rukawat if oi_rukawat else "data nahi")
-                st.write("Pivot:", round(pivot, 2), "| ATR roz ki chaal:", round(atr, 2))
-                st.write("Aaj ka High:", round(aaj["High"].max(), 2), "| Aaj ka Low:", round(aaj["Low"].min(), 2))
+                st.write("VWAP:", round(vwap, 2), "| PCR:", round(pcr, 2) if pcr else "data nahi", "| OI Sahara:", oi_sahara if oi_sahara else "data nahi", "| OI Rukawat:", oi_rukawat if oi_rukawat else "data nahi")
                 max_sahara = min(sahara2, oi_sahara) if oi_sahara and oi_sahara < spot else sahara2
                 max_rukawat = max(rukawat2, oi_rukawat) if oi_rukawat and oi_rukawat > spot else rukawat2
-                if total >= 3:
-                    trend = "POSITIVE"
-                elif total <= -3:
-                    trend = "NEGATIVE"
-                else:
-                    trend = "BEECH ME RANGE WALA"
-                summary.append((naam_i, trend, total, bada_trend, spot, max_sahara, max_rukawat, sahara1, sahara2, sahara3, rukawat1, rukawat2, rukawat3, vwap))
-                st.write("---")
+                trend = "POSITIVE" if total >= 3 else "NEGATIVE" if total <= -3 else "BEECH ME RANGE WALA"
+                summary.append((naam_i, trend, total, spot, max_sahara, max_rukawat, sahara1, sahara2, rukawat1, rukawat2, vwap))
             except Exception:
                 st.warning(naam_i + " ka data nahi mila")
-        st.subheader("AAKHRI FAISLA - Trend Range Support Resistance")
-        for naam_i, trend, total, bada_trend, spot, max_sahara, max_rukawat, sahara1, sahara2, sahara3, rukawat1, rukawat2, rukawat3, vwap in summary:
+        st.subheader("AAKHRI FAISLA")
+        for naam_i, trend, total, spot, max_sahara, max_rukawat, sahara1, sahara2, rukawat1, rukawat2, vwap in summary:
             if trend == "POSITIVE":
-                st.success(naam_i + " Trend: POSITIVE | Total number " + str(total))
+                st.success(naam_i + " Trend: POSITIVE | Number " + str(total))
             elif trend == "NEGATIVE":
-                st.error(naam_i + " Trend: NEGATIVE | Total number " + str(total))
+                st.error(naam_i + " Trend: NEGATIVE | Number " + str(total))
             else:
-                st.info(naam_i + " Trend: BEECH ME RANGE WALA | Total number " + str(total))
-            st.write(naam_i, "Bada trend Monthly Weekly Daily:", "upar hai" if bada_trend > 0 else "neeche hai" if bada_trend < 0 else "beech me hai")
-            st.write(naam_i, "Spot:", round(spot, 2), "| VWAP:", round(vwap, 2))
-            st.write(naam_i, "Aaj ki Range:", round(max_sahara, 2), "se", round(max_rukawat, 2))
+                st.info(naam_i + " Trend: BEECH ME RANGE WALA | Number " + str(total))
+            st.write(naam_i, "Range:", round(max_sahara, 2), "se", round(max_rukawat, 2))
             st.write(naam_i, "Support 1:", round(sahara1, 2), "| Support 2:", round(sahara2, 2), "| Max Support:", round(max_sahara, 2))
             st.write(naam_i, "Resistance 1:", round(rukawat1, 2), "| Resistance 2:", round(rukawat2, 2), "| Max Resistance:", round(max_rukawat, 2))
-            if trend == "POSITIVE":
-                st.write(naam_i, "VWAP ke upar kharidne ki taraf rehna, Resistance par munafa bandhna, Support 1 ke neeche hisab khatm")
-            elif trend == "NEGATIVE":
-                st.write(naam_i, "VWAP ke neeche bechne ki taraf rehna, Support par munafa bandhna, Resistance 1 ke upar hisab khatm")
-            else:
-                st.write(naam_i, "Support ke paas kharidna, Resistance ke paas bechna, beech me trade mat karna")
             st.write("---")
-        st.write("Ye hisab hai, bazaar khabar par palat sakta hai. Range ke bahar band ho to purana hisab khatm samjho.")
 
 with tab1:
-    st.write("Pehle index ki jaanch hogi, phir best share aur option milega")
     if st.button("Best Trade Dikhao"):
         try:
             fii, dii = fii_dii()
-            st.write("Kal FII:", round(fii, 2), "crore", "kharida" if fii > 0 else "becha")
-            st.write("Kal DII:", round(dii, 2), "crore", "kharida" if dii > 0 else "becha")
+            st.write("Kal FII:", round(fii, 2), "crore | DII:", round(dii, 2), "crore")
         except Exception:
             fii = 0
             dii = 0
-            st.warning("FII DII data abhi nahi mila")
         index_result = []
         for naam_i, sym, oi_sym, step, shares in INDEX:
             try:
@@ -309,14 +340,11 @@ with tab1:
                 ema21 = aaj["Close"].ewm(span=21).mean().iloc[-1]
                 min15 = 2 if ema9 > ema21 else -2
                 min15 += 1 if spot > aaj["Open"].iloc[0] else -1
-                info = s.info
-                pe = info.get("trailingPE") or 999
+                pe = s.info.get("trailingPE") or 999
                 fund = 1 if pe < 25 else -1 if pe > 35 else 0
                 news, khabar = news_number(sym)
                 news = max(-2, min(2, news))
                 oi_num = 0
-                sahara = None
-                rukawat = None
                 expiry = None
                 chain = {}
                 if oi_sym:
@@ -339,8 +367,6 @@ with tab1:
                                 pe_oi[strike] = row["PE"]["openInterest"]
                                 pe_badlav += row["PE"]["changeinOpenInterest"]
                                 chain[("PE", strike)] = row["PE"]["lastPrice"]
-                        rukawat = max(ce_oi, key=ce_oi.get)
-                        sahara = max(pe_oi, key=pe_oi.get)
                         pcr = sum(pe_oi.values()) / sum(ce_oi.values())
                         if pcr > 1:
                             oi_num += 2
@@ -349,26 +375,18 @@ with tab1:
                         oi_num += 1 if pe_badlav > ce_badlav else -1
                     except Exception:
                         pass
-                fii_num = 1 if fii + dii > 0 else -1 if fii + dii < 0 else 0
-                total = m + w + dnum + min15 + fund + news + oi_num + fii_num
-                index_result.append((abs(total), total, naam_i, sym, oi_sym, step, shares, spot, atr, sahara, rukawat, expiry, chain))
-                st.write(naam_i, "| Spot:", round(spot, 2), "| Monthly:", m, "Weekly:", w, "Daily:", dnum, "15min:", min15, "PE:", round(pe, 1) if pe != 999 else "data nahi", "News:", news, "OI:", oi_num, "| Total:", total)
-                for k in khabar:
-                    st.write("News:", k)
+                total = m + w + dnum + min15 + fund + news + oi_num + (1 if fii + dii > 0 else -1 if fii + dii < 0 else 0)
+                index_result.append((abs(total), total, naam_i, sym, step, shares, spot, atr, expiry, chain))
+                st.write(naam_i, "| Spot:", round(spot, 2), "| Monthly:", m, "Weekly:", w, "Daily:", dnum, "15min:", min15, "News:", news, "OI:", oi_num, "| Total:", total)
             except Exception:
                 st.warning(naam_i + " ka data nahi mila")
         index_result.sort(reverse=True)
-        st.subheader("Sabse majboot index ke trade")
-        for item in index_result[:3]:
-            abs_total, total, naam_i, sym, oi_sym, step, shares, spot, atr, sahara, rukawat, expiry, chain = item
+        for abs_total, total, naam_i, sym, step, shares, spot, atr, expiry, chain in index_result[:3]:
             if abs(total) < 3:
-                st.info(naam_i + " me dum kam hai, trade chhodo")
+                st.info(naam_i + " me dum kam hai, WAIT KARO, trade mat karo")
                 continue
             side = "BUY" if total > 0 else "SELL"
-            if side == "BUY":
-                st.success(naam_i + " BUY ki taraf hai | Total number " + str(total))
-            else:
-                st.error(naam_i + " SELL ki taraf hai | Total number " + str(total))
+            st.success(naam_i + " " + side + " ki taraf hai") if side == "BUY" else st.error(naam_i + " " + side + " ki taraf hai")
             best = None
             for n in shares:
                 try:
@@ -384,7 +402,6 @@ with tab1:
                     ema21 = aaj["Close"].ewm(span=21).mean().iloc[-1]
                     rsi = rsi_nikalo(aaj)
                     satr = atr_nikalo(din)
-                    swing_trend = trend_number(din)
                     score = 0
                     wajah = []
                     if side == "BUY":
@@ -396,8 +413,8 @@ with tab1:
                             wajah.append("15min trend upar")
                         if 55 <= rsi <= 70:
                             score += 1
-                            wajah.append("RSI majboot " + str(round(rsi, 1)))
-                        if swing_trend > 0:
+                            wajah.append("RSI majboot")
+                        if trend_number(din) > 0:
                             score += 1
                             wajah.append("Daily trend upar")
                     else:
@@ -409,34 +426,32 @@ with tab1:
                             wajah.append("15min trend neeche")
                         if 30 <= rsi <= 45:
                             score += 1
-                            wajah.append("RSI kamzor " + str(round(rsi, 1)))
-                        if swing_trend < 0:
+                            wajah.append("RSI kamzor")
+                        if trend_number(din) < 0:
                             score += 1
                             wajah.append("Daily trend neeche")
                     if best is None or score > best[0]:
                         best = (score, n, price, satr, wajah)
                 except Exception:
                     continue
+            aaj_tarikh = abhi().strftime("%d-%m-%Y")
             if best and best[0] >= 3:
                 score, n, price, satr, wajah = best
-                st.write("Best Share:", n, side, "| Number:", score, "/6")
-                st.write("Wajah:", ", ".join(wajah))
-                st.write("Intraday Entry:", round(price, 2))
+                st.write("Best Share:", n, side, "| Number:", score, "/6 | Wajah:", ", ".join(wajah))
                 if side == "BUY":
-                    st.write("Intraday SL:", round(price - 0.4 * satr, 2), "| Target 1:", round(price + 0.6 * satr, 2), "| Target 2:", round(price + satr, 2))
-                    st.write("Swing SL:", round(price - 1.5 * satr, 2), "| Swing Target 1:", round(price + 2 * satr, 2), "| Swing Target 2:", round(price + 3 * satr, 2))
+                    trade_banao("Intraday Share", n, side, price, price - 0.4 * satr, price + 0.6 * satr, price + satr, aaj_tarikh + " 3:30 PM", True, n + ".NS")
+                    trade_banao("Swing Share", n, side, price, price - 1.5 * satr, price + 2 * satr, price + 3 * satr, (abhi() + timedelta(days=15)).strftime("%d-%m-%Y"), True, n + ".NS")
                 else:
-                    st.write("Intraday SL:", round(price + 0.4 * satr, 2), "| Target 1:", round(price - 0.6 * satr, 2), "| Target 2:", round(price - satr, 2))
+                    trade_banao("Intraday Share", n, side, price, price + 0.4 * satr, price - 0.6 * satr, price - satr, aaj_tarikh + " 3:30 PM", True, n + ".NS")
             else:
-                st.info(naam_i + " me koi share majboot nahi mila")
+                st.info(naam_i + " me share majboot nahi, WAIT KARO")
             strike = round(spot / step) * step
             option_type = "CE" if side == "BUY" else "PE"
             premium = chain.get((option_type, strike)) or round(spot * 0.008, 2)
-            st.write("Index Option: BUY", naam_i, strike, option_type, "| Expiry:", expiry if expiry else "data nahi")
-            st.write("Premium Entry lagbhag:", round(premium, 2))
-            st.write("Option SL:", round(premium * 0.7, 2), "| Target 1:", round(premium * 1.5, 2), "| Target 2:", round(premium * 2, 2))
+            st.write("Index Option: BUY", naam_i, strike, option_type)
+            trade_banao("Index Option", naam_i + " " + str(strike) + " " + option_type, "BUY", premium, premium * 0.7, premium * 1.5, premium * 2, expiry if expiry else "data nahi", True, None)
             st.write("---")
-        st.write("Ye hisab hai, munafe ki guarantee nahi. Option me paisa pura doob sakta hai, SL jarur lagana.")
+        st.write("Option ka Target/SL premium par hai, report me haath se check karna padega kyunki premium ka purana data nahi milta.")
 
 with tab2:
     naam = st.text_input("Share ka naam likho", "RELIANCE")
@@ -462,38 +477,31 @@ with tab2:
         data = stock.history(period="2y")
         intra = stock.history(period="5d", interval="15m")
         if data.empty:
-            st.error("Share nahi mila, pehle Khojo dabakar list me se chuno")
+            st.error("Share nahi mila")
         else:
             price = data["Close"].iloc[-1]
-            avg50 = data["Close"].tail(50).mean()
-            avg200 = data["Close"].tail(200).mean()
             atr = atr_nikalo(data)
             rsi = rsi_nikalo(data)
-            st.write("Share:", ticker)
-            st.write("Aaj ka price:", round(price, 2))
-            st.write("50 din ka average:", round(avg50, 2))
-            st.write("200 din ka average:", round(avg200, 2))
-            st.write("ATR:", round(atr, 2), "| RSI:", round(rsi, 2))
+            st.write("Share:", ticker, "| Price:", round(price, 2), "| RSI:", round(rsi, 2), "| ATR:", round(atr, 2))
             graph = data.tail(365)[["Close"]].copy()
             graph.index = graph.index.tz_localize(None)
             st.line_chart(graph)
-            kal = data.iloc[-2]
-            pivot = (kal["High"] + kal["Low"] + kal["Close"]) / 3
-            st.write("Pivot:", round(pivot, 2), "| Rukawat 1:", round(2 * pivot - kal["Low"], 2), "| Sahara 1:", round(2 * pivot - kal["High"], 2))
             if not intra.empty:
                 aaj = intra[intra.index.date == intra.index[-1].date()]
                 vwap = (aaj["Close"] * aaj["Volume"]).sum() / aaj["Volume"].sum()
-                st.write("Intraday High:", round(aaj["High"].max(), 2), "| Low:", round(aaj["Low"].min(), 2), "| VWAP:", round(vwap, 2))
+                st.write("VWAP:", round(vwap, 2))
                 if price > vwap:
-                    st.success("Intraday trend upar hai")
-                    st.write("SL:", round(vwap, 2), "| Target 1:", round(price + 0.5 * atr, 2), "| Target 2:", round(price + atr, 2))
+                    st.success("Intraday BUY")
+                    trade_banao("Intraday Share", ticker, "BUY", price, vwap, price + 0.5 * atr, price + atr, abhi().strftime("%d-%m-%Y") + " 3:30 PM", True, ticker)
                 else:
-                    st.warning("Intraday trend neeche hai, kharidna risky hai")
-            st.write("Swing Sahara:", round(data["Low"].tail(20).min(), 2), "| Rukawat:", round(data["High"].tail(20).max(), 2))
-            st.write("Swing SL:", round(price - 1.5 * atr, 2), "| Target 1:", round(price + 2 * atr, 2), "| Target 2:", round(price + 3 * atr, 2))
+                    st.warning("Intraday trend neeche, WAIT KARO")
+                    trade_banao("Intraday Share", ticker, "SELL", price, price + 0.4 * atr, price - 0.6 * atr, price - atr, abhi().strftime("%d-%m-%Y") + " 3:30 PM", False, ticker)
+            st.subheader("Swing")
+            trade_banao("Swing Share", ticker, "BUY", price, price - 1.5 * atr, price + 2 * atr, price + 3 * atr, (abhi() + timedelta(days=15)).strftime("%d-%m-%Y"), price > data["Close"].tail(50).mean(), ticker)
             number, p, wajah, saal, pe, roe, dividend = long_term(stock, data)
-            st.write("Long Term number:", number, "/10 | 1 saal:", round(saal, 1), "% | PE:", round(pe, 1) if pe != 999 else "data nahi", "| ROE:", round(roe, 1))
+            st.subheader("Long Term number " + str(number) + "/10")
             st.write("Wajah:", ", ".join(wajah) if wajah else "koi khaas majbooti nahi")
+            trade_banao("Long Term Share", ticker, "BUY", price, price * 0.85, price * 1.25, price * 1.5, (abhi() + timedelta(days=365)).strftime("%d-%m-%Y"), number >= 7, ticker)
 
 with tab3:
     if st.button("Top Share Dikhao"):
@@ -505,39 +513,38 @@ with tab3:
             if d.empty:
                 continue
             p = d["Close"].iloc[-1]
-            a50 = d["Close"].tail(50).mean()
-            a200 = d["Close"].tail(200).mean()
-            r = rsi_nikalo(d)
-            info = s.info
-            pe = info.get("trailingPE") or 999
-            roe = (info.get("returnOnEquity") or 0) * 100
-            karza = info.get("debtToEquity") or 999
+            atr = atr_nikalo(d)
             number = 0
             wajah = []
-            if p > a50:
+            if p > d["Close"].tail(50).mean():
                 number += 2
                 wajah.append("50 din se upar")
-            if p > a200:
+            if p > d["Close"].tail(200).mean():
                 number += 2
                 wajah.append("200 din se upar")
+            r = rsi_nikalo(d)
             if 50 <= r <= 65:
                 number += 2
                 wajah.append("RSI sahi hai")
+            info = s.info
+            pe = info.get("trailingPE") or 999
+            roe = (info.get("returnOnEquity") or 0) * 100
             if pe < 30:
                 number += 2
-                wajah.append("Daam sahi hai PE " + str(round(pe, 1)))
+                wajah.append("PE sahi hai")
             if roe > 15:
                 number += 2
-                wajah.append("Munafa achha ROE " + str(round(roe, 1)))
-            if karza < 100:
+                wajah.append("ROE achha hai")
+            if (info.get("debtToEquity") or 999) < 100:
                 number += 1
                 wajah.append("Karza kam hai")
-            result.append((number, n, p, r, wajah))
+            result.append((number, n, p, atr, wajah))
         result.sort(reverse=True)
-        for number, n, p, r, wajah in result[:4]:
-            st.success(n + " | Price: " + str(round(p, 2)) + " | RSI: " + str(round(r, 2)) + " | Number: " + str(number) + "/11")
+        for number, n, p, atr, wajah in result[:4]:
+            st.success(n + " | Price: " + str(round(p, 2)) + " | Number: " + str(number) + "/11")
             st.write("Wajah:", ", ".join(wajah))
-        st.write("Ye hisab hai, kharidne ki salah nahi.")
+            trade_banao("Swing Share", n, "BUY", p, p - 1.5 * atr, p + 2 * atr, p + 3 * atr, (abhi() + timedelta(days=15)).strftime("%d-%m-%Y"), number >= 7, n + ".NS")
+            st.write("---")
 
 with tab4:
     if st.button("Long Term Top Dikhao"):
@@ -554,4 +561,45 @@ with tab4:
         for number, n, p, wajah in result[:4]:
             st.success(n + " | Price: " + str(round(p, 2)) + " | Long term number: " + str(number) + "/10")
             st.write("Wajah:", ", ".join(wajah))
-        st.write("Ye hisab hai, kharidne ki salah nahi. Paisa lagane se pehle khud jaanch karo.")
+            trade_banao("Long Term Share", n, "BUY", p, p * 0.85, p * 1.25, p * 1.5, (abhi() + timedelta(days=365)).strftime("%d-%m-%Y"), number >= 7, n + ".NS")
+            st.write("---")
+
+with tab5:
+    st.write("Hafte bhar ke saare trade aur accuracy")
+    if st.button("Report Dikhao"):
+        trades = st.session_state["trades"]
+        if not trades:
+            st.info("Abhi koi trade nahi bana. Pehle Best Trade ya Top Share chalao")
+        else:
+            for trade in trades:
+                status = status_check(trade)
+                if status == "TARGET DONE":
+                    st.success(trade["prakar"] + " " + trade["naam"] + " " + trade["side"] + " TARGET DONE")
+                elif status == "SL DONE":
+                    st.error(trade["prakar"] + " " + trade["naam"] + " " + trade["side"] + " SL DONE")
+                else:
+                    st.info(trade["prakar"] + " " + trade["naam"] + " " + trade["side"] + " CHAL RAHA HAI")
+                st.write("Bana:", trade["bana"], "| Expiry:", trade["expiry"], "| Execution:", trade["execute"])
+                st.write("Entry:", trade["entry"], "| SL:", trade["sl"], "| Target 1:", trade["t1"], "| Target 2:", trade["t2"], "| Abhi price:", trade.get("abhi_price", "data nahi"))
+                st.write("---")
+            target = len([t for t in trades if t["status"] == "TARGET DONE"])
+            sl = len([t for t in trades if t["status"] == "SL DONE"])
+            chal = len(trades) - target - sl
+            st.subheader("Weekly Report")
+            st.write("Total trade:", len(trades))
+            st.write("Target Done:", target)
+            st.write("SL Done:", sl)
+            st.write("Chal rahe hain:", chal)
+            if target + sl > 0:
+                st.success("Accuracy: " + str(round(target / (target + sl) * 100, 1)) + "%")
+            else:
+                st.info("Accuracy abhi nahi niklegi, koi trade band nahi hua")
+            for prakar in ["Intraday Share", "Swing Share", "Long Term Share", "Index Option"]:
+                wale = [t for t in trades if t["prakar"] == prakar]
+                if wale:
+                    t_done = len([t for t in wale if t["status"] == "TARGET DONE"])
+                    s_done = len([t for t in wale if t["status"] == "SL DONE"])
+                    st.write(prakar, "| Total:", len(wale), "| Target:", t_done, "| SL:", s_done, "| Accuracy:", str(round(t_done / (t_done + s_done) * 100, 1)) + "%" if t_done + s_done > 0 else "abhi nahi")
+    if st.button("Report Saaf Karo"):
+        st.session_state["trades"] = []
+        st.write("Report saaf ho gayi")
