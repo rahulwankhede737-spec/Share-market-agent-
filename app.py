@@ -417,4 +417,141 @@ with tab1:
                         best = (score, n, price, satr, wajah)
                 except Exception:
                     continue
-            if best and best[0]
+            if best and best[0] >= 3:
+                score, n, price, satr, wajah = best
+                st.write("Best Share:", n, side, "| Number:", score, "/6")
+                st.write("Wajah:", ", ".join(wajah))
+                st.write("Intraday Entry:", round(price, 2))
+                if side == "BUY":
+                    st.write("Intraday SL:", round(price - 0.4 * satr, 2), "| Target 1:", round(price + 0.6 * satr, 2), "| Target 2:", round(price + satr, 2))
+                    st.write("Swing SL:", round(price - 1.5 * satr, 2), "| Swing Target 1:", round(price + 2 * satr, 2), "| Swing Target 2:", round(price + 3 * satr, 2))
+                else:
+                    st.write("Intraday SL:", round(price + 0.4 * satr, 2), "| Target 1:", round(price - 0.6 * satr, 2), "| Target 2:", round(price - satr, 2))
+            else:
+                st.info(naam_i + " me koi share majboot nahi mila")
+            strike = round(spot / step) * step
+            option_type = "CE" if side == "BUY" else "PE"
+            premium = chain.get((option_type, strike)) or round(spot * 0.008, 2)
+            st.write("Index Option: BUY", naam_i, strike, option_type, "| Expiry:", expiry if expiry else "data nahi")
+            st.write("Premium Entry lagbhag:", round(premium, 2))
+            st.write("Option SL:", round(premium * 0.7, 2), "| Target 1:", round(premium * 1.5, 2), "| Target 2:", round(premium * 2, 2))
+            st.write("---")
+        st.write("Ye hisab hai, munafe ki guarantee nahi. Option me paisa pura doob sakta hai, SL jarur lagana.")
+
+with tab2:
+    naam = st.text_input("Share ka naam likho", "RELIANCE")
+    if st.button("Khojo"):
+        options = []
+        try:
+            for r in yf.Search(naam, max_results=15).quotes:
+                sym = r.get("symbol", "")
+                if sym.endswith(".NS") or sym.endswith(".BO"):
+                    options.append(r.get("longname", sym) + " (" + sym + ")")
+        except Exception:
+            pass
+        seedha = naam.strip().upper().replace(" ", "") + ".NS"
+        if not any(seedha in o for o in options):
+            options.insert(0, naam.strip().upper() + " (" + seedha + ")")
+        st.session_state["options"] = options
+    ticker = naam.strip().upper().replace(" ", "") + ".NS"
+    if "options" in st.session_state:
+        chuna = st.selectbox("List me se share chuno", st.session_state["options"])
+        ticker = chuna.split("(")[-1].replace(")", "")
+    if st.button("Check Karo"):
+        stock = yf.Ticker(ticker)
+        data = stock.history(period="2y")
+        intra = stock.history(period="5d", interval="15m")
+        if data.empty:
+            st.error("Share nahi mila, pehle Khojo dabakar list me se chuno")
+        else:
+            price = data["Close"].iloc[-1]
+            avg50 = data["Close"].tail(50).mean()
+            avg200 = data["Close"].tail(200).mean()
+            atr = atr_nikalo(data)
+            rsi = rsi_nikalo(data)
+            st.write("Share:", ticker)
+            st.write("Aaj ka price:", round(price, 2))
+            st.write("50 din ka average:", round(avg50, 2))
+            st.write("200 din ka average:", round(avg200, 2))
+            st.write("ATR:", round(atr, 2), "| RSI:", round(rsi, 2))
+            graph = data.tail(365)[["Close"]].copy()
+            graph.index = graph.index.tz_localize(None)
+            st.line_chart(graph)
+            kal = data.iloc[-2]
+            pivot = (kal["High"] + kal["Low"] + kal["Close"]) / 3
+            st.write("Pivot:", round(pivot, 2), "| Rukawat 1:", round(2 * pivot - kal["Low"], 2), "| Sahara 1:", round(2 * pivot - kal["High"], 2))
+            if not intra.empty:
+                aaj = intra[intra.index.date == intra.index[-1].date()]
+                vwap = (aaj["Close"] * aaj["Volume"]).sum() / aaj["Volume"].sum()
+                st.write("Intraday High:", round(aaj["High"].max(), 2), "| Low:", round(aaj["Low"].min(), 2), "| VWAP:", round(vwap, 2))
+                if price > vwap:
+                    st.success("Intraday trend upar hai")
+                    st.write("SL:", round(vwap, 2), "| Target 1:", round(price + 0.5 * atr, 2), "| Target 2:", round(price + atr, 2))
+                else:
+                    st.warning("Intraday trend neeche hai, kharidna risky hai")
+            st.write("Swing Sahara:", round(data["Low"].tail(20).min(), 2), "| Rukawat:", round(data["High"].tail(20).max(), 2))
+            st.write("Swing SL:", round(price - 1.5 * atr, 2), "| Target 1:", round(price + 2 * atr, 2), "| Target 2:", round(price + 3 * atr, 2))
+            number, p, wajah, saal, pe, roe, dividend = long_term(stock, data)
+            st.write("Long Term number:", number, "/10 | 1 saal:", round(saal, 1), "% | PE:", round(pe, 1) if pe != 999 else "data nahi", "| ROE:", round(roe, 1))
+            st.write("Wajah:", ", ".join(wajah) if wajah else "koi khaas majbooti nahi")
+
+with tab3:
+    if st.button("Top Share Dikhao"):
+        shares = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT", "AXISBANK", "BHARTIARTL", "HINDUNILVR", "MARUTI", "TITAN", "SUNPHARMA", "NTPC"]
+        result = []
+        for n in shares:
+            s = yf.Ticker(n + ".NS")
+            d = s.history(period="1y")
+            if d.empty:
+                continue
+            p = d["Close"].iloc[-1]
+            a50 = d["Close"].tail(50).mean()
+            a200 = d["Close"].tail(200).mean()
+            r = rsi_nikalo(d)
+            info = s.info
+            pe = info.get("trailingPE") or 999
+            roe = (info.get("returnOnEquity") or 0) * 100
+            karza = info.get("debtToEquity") or 999
+            number = 0
+            wajah = []
+            if p > a50:
+                number += 2
+                wajah.append("50 din se upar")
+            if p > a200:
+                number += 2
+                wajah.append("200 din se upar")
+            if 50 <= r <= 65:
+                number += 2
+                wajah.append("RSI sahi hai")
+            if pe < 30:
+                number += 2
+                wajah.append("Daam sahi hai PE " + str(round(pe, 1)))
+            if roe > 15:
+                number += 2
+                wajah.append("Munafa achha ROE " + str(round(roe, 1)))
+            if karza < 100:
+                number += 1
+                wajah.append("Karza kam hai")
+            result.append((number, n, p, r, wajah))
+        result.sort(reverse=True)
+        for number, n, p, r, wajah in result[:4]:
+            st.success(n + " | Price: " + str(round(p, 2)) + " | RSI: " + str(round(r, 2)) + " | Number: " + str(number) + "/11")
+            st.write("Wajah:", ", ".join(wajah))
+        st.write("Ye hisab hai, kharidne ki salah nahi.")
+
+with tab4:
+    if st.button("Long Term Top Dikhao"):
+        shares = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT", "AXISBANK", "BHARTIARTL", "HINDUNILVR", "MARUTI", "TITAN", "SUNPHARMA", "NTPC", "ASIANPAINT", "BAJFINANCE", "HCLTECH", "WIPRO", "ULTRACEMCO"]
+        result = []
+        for n in shares:
+            s = yf.Ticker(n + ".NS")
+            d = s.history(period="2y")
+            if d.empty:
+                continue
+            number, p, wajah, saal, pe, roe, dividend = long_term(s, d)
+            result.append((number, n, p, wajah))
+        result.sort(reverse=True)
+        for number, n, p, wajah in result[:4]:
+            st.success(n + " | Price: " + str(round(p, 2)) + " | Long term number: " + str(number) + "/10")
+            st.write("Wajah:", ", ".join(wajah))
+        st.write("Ye hisab hai, kharidne ki salah nahi. Paisa lagane se pehle khud jaanch karo.")
