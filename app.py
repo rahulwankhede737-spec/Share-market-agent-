@@ -76,21 +76,46 @@ if st.button("Check Karo"):
                 st.write("SL kharida hai to:", round(aaj["Low"].min(), 2))
                 st.write("Upar rukawat:", round(vwap, 2))
 
-st.subheader("Scanner - 10 bade share")
-if st.button("Scanner Chalao"):
-    shares = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT", "AXISBANK", "BHARTIARTL"]
+st.subheader("Aaj ke sabse achhe 4 share")
+if st.button("Top Share Dikhao"):
+    shares = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT", "AXISBANK", "BHARTIARTL", "HINDUNILVR", "MARUTI", "TITAN", "SUNPHARMA", "NTPC"]
+    result = []
     for naam in shares:
-        d = yf.Ticker(naam + ".NS").history(period="1y")
+        s = yf.Ticker(naam + ".NS")
+        d = s.history(period="1y")
         if d.empty:
             continue
         p = d["Close"].iloc[-1]
         a50 = d["Close"].tail(50).mean()
         a200 = d["Close"].tail(200).mean()
         r = rsi_nikalo(d)
-        if p > a50 and p > a200:
-            trend = "UPAR"
-        elif p < a50 and p < a200:
-            trend = "NEECHE"
-        else:
-            trend = "BEECH ME"
-        st.write(naam, "| Price:", round(p, 2), "| RSI:", round(r, 2), "| Trend:", trend)
+        info = s.info
+        pe = info.get("trailingPE") or 999
+        roe = (info.get("returnOnEquity") or 0) * 100
+        karza = info.get("debtToEquity") or 999
+        number = 0
+        wajah = []
+        if p > a50:
+            number += 2
+            wajah.append("50 din se upar")
+        if p > a200:
+            number += 2
+            wajah.append("200 din se upar")
+        if 50 <= r <= 65:
+            number += 2
+            wajah.append("RSI sahi hai")
+        if pe < 30:
+            number += 2
+            wajah.append("Daam sahi hai PE " + str(round(pe, 1)))
+        if roe > 15:
+            number += 2
+            wajah.append("Munafa achha ROE " + str(round(roe, 1)))
+        if karza < 100:
+            number += 1
+            wajah.append("Karza kam hai")
+        result.append((number, naam, p, r, wajah))
+    result.sort(reverse=True)
+    for number, naam, p, r, wajah in result[:4]:
+        st.success(naam + " | Price: " + str(round(p, 2)) + " | RSI: " + str(round(r, 2)) + " | Number: " + str(number) + "/11")
+        st.write("Wajah:", ", ".join(wajah))
+    st.write("Ye hisab hai, kharidne ki salah nahi. Paisa lagane se pehle khud jaanch karo.")
