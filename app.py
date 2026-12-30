@@ -68,4 +68,6 @@ def news_score(symbol):
 def long_term_score(stock, data):
     price = data["Close"].iloc[-1]
     avg200 = data["Close"].tail(200).mean()
-    yearly = (price / data["Close"].iloc[-250] - 1) * 100 if len
+        yearly = 0
+    if len(data) >= 250:
+        yearly = (price / data["Close"].iloc[-250] - 1) * 100
