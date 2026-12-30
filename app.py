@@ -183,6 +183,22 @@ def status_check(trade):
         pass
     return trade["status"]
 
+def conclusion_dikhao(naam_i, trend, sahara1, rukawat1, max_sahara, max_rukawat):
+    st.subheader(naam_i + " ka Conclusion")
+    if trend == "POSITIVE":
+        st.success(naam_i + " aaj POSITIVE hai. Kharidne ki taraf rehna hai.")
+        st.write("Neeche mile to kharidna, upar " + str(round(rukawat1, 2)) + " par munafa bandh lena.")
+        st.write(str(round(sahara1, 2)) + " ke neeche gaya to meri baat khatm, nikal jana.")
+    elif trend == "NEGATIVE":
+        st.error(naam_i + " aaj NEGATIVE hai. Kharidne ka din nahi hai.")
+        st.write("Upar mile to bechne ki sochna, neeche " + str(round(sahara1, 2)) + " par munafa bandh lena.")
+        st.write(str(round(rukawat1, 2)) + " ke upar band ho tabhi baat badlegi, usse pehle nahi.")
+        st.write("Option lena hai to PUT ki taraf rehna, CALL me paisa fasenga.")
+    else:
+        st.info(naam_i + " aaj beech me ghumega. Bada trade mat karo.")
+        st.write("Neeche " + str(round(max_sahara, 2)) + " ke paas kharidna, upar " + str(round(max_rukawat, 2)) + " ke paas bechna.")
+        st.write("Beech me trade karoge to paisa ghisega, kinare ka intezaar karo.")
+
 INDEX = [
     ("NIFTY", "^NSEI", "NIFTY", 50, ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "ITC", "LT", "SBIN", "BHARTIARTL", "AXISBANK"]),
     ("SENSEX", "^BSESN", None, 100, ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "ITC", "LT", "SBIN", "BHARTIARTL", "AXISBANK"]),
@@ -194,7 +210,7 @@ INDEX = [
 tab0, tab1, tab2, tab3, tab4, tab5 = st.tabs(["Aaj Ka Bazaar", "Best Trade", "Share Check", "Top Share", "Long Term", "Weekly Report"])
 
 with tab0:
-    st.write("Sirf NIFTY aur SENSEX, saari jaanch ke baad trend, range, support, resistance")
+    st.write("Sirf NIFTY aur SENSEX, saari jaanch ke baad seedha conclusion")
     if st.button("Aaj Ka Bazaar Dikhao"):
         global_number = 0
         global_wajah = []
@@ -243,7 +259,6 @@ with tab0:
                 intra = s.history(period="5d", interval="15m")
                 aaj = intra[intra.index.date == intra.index[-1].date()]
                 spot = aaj["Close"].iloc[-1]
-                atr = atr_nikalo(daily)
                 m = trend_number(monthly)
                 w = trend_number(weekly)
                 dnum = trend_number(daily)
@@ -312,6 +327,7 @@ with tab0:
             st.write(naam_i, "Range:", round(max_sahara, 2), "se", round(max_rukawat, 2))
             st.write(naam_i, "Support 1:", round(sahara1, 2), "| Support 2:", round(sahara2, 2), "| Max Support:", round(max_sahara, 2))
             st.write(naam_i, "Resistance 1:", round(rukawat1, 2), "| Resistance 2:", round(rukawat2, 2), "| Max Resistance:", round(max_rukawat, 2))
+            conclusion_dikhao(naam_i, trend, sahara1, rukawat1, max_sahara, max_rukawat)
             st.write("---")
 
 with tab1:
@@ -386,7 +402,10 @@ with tab1:
                 st.info(naam_i + " me dum kam hai, WAIT KARO, trade mat karo")
                 continue
             side = "BUY" if total > 0 else "SELL"
-            st.success(naam_i + " " + side + " ki taraf hai") if side == "BUY" else st.error(naam_i + " " + side + " ki taraf hai")
+            if side == "BUY":
+                st.success(naam_i + " " + side + " ki taraf hai")
+            else:
+                st.error(naam_i + " " + side + " ki taraf hai")
             best = None
             for n in shares:
                 try:
@@ -451,7 +470,6 @@ with tab1:
             st.write("Index Option: BUY", naam_i, strike, option_type)
             trade_banao("Index Option", naam_i + " " + str(strike) + " " + option_type, "BUY", premium, premium * 0.7, premium * 1.5, premium * 2, expiry if expiry else "data nahi", True, None)
             st.write("---")
-        st.write("Option ka Target/SL premium par hai, report me haath se check karna padega kyunki premium ka purana data nahi milta.")
 
 with tab2:
     naam = st.text_input("Share ka naam likho", "RELIANCE")
@@ -599,7 +617,8 @@ with tab5:
                 if wale:
                     t_done = len([t for t in wale if t["status"] == "TARGET DONE"])
                     s_done = len([t for t in wale if t["status"] == "SL DONE"])
-                    st.write(prakar, "| Total:", len(wale), "| Target:", t_done, "| SL:", s_done, "| Accuracy:", str(round(t_done / (t_done + s_done) * 100, 1)) + "%" if t_done + s_done > 0 else "abhi nahi")
+                    accuracy = str(round(t_done / (t_done + s_done) * 100, 1)) + "%" if t_done + s_done > 0 else "abhi nahi"
+                    st.write(prakar, "| Total:", len(wale), "| Target:", t_done, "| SL:", s_done, "| Accuracy:", accuracy)
     if st.button("Report Saaf Karo"):
         st.session_state["trades"] = []
         st.write("Report saaf ho gayi")
