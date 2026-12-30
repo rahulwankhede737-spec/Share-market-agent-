@@ -192,3 +192,224 @@ def option_premium(spot, strike, expiry, kind):
     days = days.days
     days = max(days, 0)
     time_left
+def nse_session():
+    headers = {}
+    headers["User-Agent"] = "Mozilla/5.0"
+    headers["Accept-Language"] = "en-US"
+    session = requests.Session()
+    url = "https://www.nseindia.com"
+    session.get(url, headers=headers, timeout=10)
+    return session, headers
+
+def option_chain(symbol):
+    session, headers = nse_session()
+    url = "https://www.nseindia.com/api/"
+    url += "option-chain-indices?symbol="
+    url += symbol
+    reply = session.get(url, headers=headers)
+    return reply.json()["records"]
+
+def fii_dii():
+    session, headers = nse_session()
+    url = "https://www.nseindia.com/api/"
+    url += "fiidiiTradeReact"
+    reply = session.get(url, headers=headers)
+    data = reply.json()
+    fii = 0
+    dii = 0
+    for row in data:
+        value = str(row["netValue"])
+        value = value.replace(",", "")
+        net = float(value)
+        if "FII" in row["category"]:
+            fii = net
+        if "DII" in row["category"]:
+            dii = net
+    return fii, dii
+
+def next_expiry(weekday):
+    today = now_ist().date()
+    ahead = (weekday - today.weekday()) % 7
+    date = today + timedelta(days=ahead)
+    return date.strftime("%d-%b-%Y")
+
+def normal_cdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+def option_premium(spot, strike, expiry, kind):
+    try:
+        text = str(expiry)[:11]
+        date = datetime.strptime(text, "%d-%b-%Y")
+        date = date.date()
+    except Exception:
+        date = now_ist().date()
+        date = date + timedelta(days=1)
+    today = now_ist().date()
+    days = date - today
+    days = days.days
+    days = max(days, 0)
+    time_left = max(days, 0.5) / 365
+    vix, change = get_change("^INDIAVIX")
+    vol = (vix or 13) / 100
+    rate = 0.065
+    part = math.log(spot / strike)
+    part += (rate + vol * vol / 2) * time_left
+    d1 = part / (vol * math.sqrt(time_left))
+    d2 = d1 - vol * math.sqrt(time_left)
+    discount = math.exp(-rate * time_left)
+    if kind == "CE":
+        premium = spot * normal_cdf(d1)
+        premium -= strike * discount * normal_cdf(d2)
+    else:
+        premium = strike * discount
+        premium = premium * normal_cdf(-d2)
+        premium -= spot * normal_cdf(-d1)
+    return round(max(premium, 1), 2)
+
+EXPIRY_DAY = {}
+EXPIRY_DAY["NIFTY"] = 1
+EXPIRY_DAY["SENSEX"] = 3
+EXPIRY_DAY["BANKNIFTY"] = 1
+EXPIRY_DAY["MIDCAP NIFTY"] = 0
+EXPIRY_DAY["FINNIFTY"] = 1
+
+if "trades" not in st.session_state:
+    st.session_state["trades"] = []
+
+def make_trade(category, name, side, entry,
+               sl, target1, target2, expiry,
+               execute=True, symbol=None):
+    generated = now_ist()
+    trade_id = category + name + side
+    trade_id += generated.strftime("%Y-%m-%d")
+    trade = None
+    for old in st.session_state["trades"]:
+        if old["id"] == trade_id:
+            trade = old
+    if trade is None:
+        trade = {}
+        trade["id"] = trade_id
+        trade["category"] = category
+        trade["name"] = name
+        trade["side"] = side
+        trade["entry"] = round(float(entry), 2)
+        trade["sl"] = round(float(sl), 2)
+        trade["target1"] = round(float(target1), 2)
+        trade["target2"] = round(float(target2), 2)
+        fmt = "%d-%m-%Y %I:%M %p"
+        trade["generated_at"] = generated.strftime(fmt)
+        trade["expiry"] = str(expiry)
+        if execute:
+            trade["execution"] = "EXECUTE"
+        else:
+            trade["execution"] = "WAIT"
+        trade["status"] = "OPEN"
+        trade["check_symbol"] = symbol
+        st.session_state["trades"].append(trade)
+    st.write("Generated At:", trade["generated_at"])
+    st.write("Execution:", trade["execution"])
+    st.write("Expiry:", trade["expiry"])
+    st.write("Entry:", trade["entry"])
+    st.write("Stop Loss:", trade["sl"])
+    st.write("Target 1:", trade["target1"])
+    st.write("Target 2:", trade["target2"])
+    return trade
+
+def check_status(trade):
+    if trade["status"] == "TARGET ACHIEVED":
+        return trade["status"]
+    if trade["status"] == "STOP LOSS HIT":
+        return trade["status"]
+    if not trade["check_symbol"]:
+        return trade["status"]
+    try:
+        ticker = yf.Ticker(trade["check_symbol"])
+        data = ticker.history(period="5d",
+                              interval="15m")
+        if data.empty:
+            return trade["status"]
+        high = data["High"].max()
+        low = data["Low"].min()
+        price = data["Close"].iloc[-1]
+        if trade["side"] == "BUY":
+            if high >= trade["target1"]:
+                trade["status"] = "TARGET ACHIEVED"
+            elif low <= trade["sl"]:
+                trade["status"] = "STOP LOSS HIT"
+        else:
+            if low <= trade["target1"]:
+                trade["status"] = "TARGET ACHIEVED"
+            elif high >= trade["sl"]:
+                trade["status"] = "STOP LOSS HIT"
+        trade["current_price"] = round(float(price), 2)
+    except Exception:
+        pass
+    return trade["status"]
+
+for trade in st.session_state["trades"]:
+    old_status = trade["status"]
+    new_status = check_status(trade)
+    if new_status != old_status:
+        if new_status == "TARGET ACHIEVED":
+            msg = "ALERT: " + trade["name"]
+            msg += " ka TARGET ho gaya"
+            st.success(msg)
+        if new_status == "STOP LOSS HIT":
+            msg = "ALERT: " + trade["name"]
+            msg += " ka SL hit ho gaya"
+            st.error(msg)
+            def index_data(symbol):
+    stock = yf.Ticker(symbol)
+    monthly = stock.history(period="5y",
+                            interval="1mo")
+    weekly = stock.history(period="2y",
+                           interval="1wk")
+    daily = stock.history(period="1y",
+                          interval="1d")
+    intra = stock.history(period="5d",
+                          interval="15m")
+    last_day = intra.index[-1].date()
+    today = intra[intra.index.date == last_day]
+    return stock, monthly, weekly, daily, today
+
+def oi_data(symbol):
+    score = 0
+    expiry = None
+    chain = {}
+    support = None
+    resistance = None
+    pcr = None
+    if not symbol:
+        return score, expiry, chain, support, resistance, pcr
+    try:
+        records = option_chain(symbol)
+        expiry = records["expiryDates"][0]
+        call_oi = {}
+        put_oi = {}
+        call_change = 0
+        put_change = 0
+        for row in records["data"]:
+            if row["expiryDate"] != expiry:
+                continue
+            strike = row["strikePrice"]
+            if "CE" in row:
+                call_oi[strike] = row["CE"]["openInterest"]
+                change = row["CE"]["changeinOpenInterest"]
+                call_change += change
+                price = row["CE"]["lastPrice"]
+                chain[("CE", strike)] = price
+            if "PE" in row:
+                put_oi[strike] = row["PE"]["openInterest"]
+                change = row["PE"]["changeinOpenInterest"]
+                put_change += change
+                price = row["PE"]["lastPrice"]
+                chain[("PE", strike)] = price
+        resistance = max(call_oi, key=call_oi.get)
+        support = max(put_oi, key=put_oi.get)
+        pcr = sum(put_oi.values())
+        pcr = pcr / sum(call_oi.values())
+        if pcr > 1:
+            score += 2
+        elif pcr < 0.8:
+            score -= 2
+        if put_change
