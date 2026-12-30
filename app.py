@@ -2,6 +2,15 @@ import streamlit as st
 import yfinance as yf
 
 st.title("Share Market Agent")
+
+def rsi_nikalo(data):
+    badlav = data["Close"].diff()
+    fayda = badlav.where(badlav > 0, 0).tail(14).mean()
+    nuksan = (-badlav.where(badlav < 0, 0)).tail(14).mean()
+    if nuksan == 0:
+        return 100
+    return 100 - (100 / (1 + fayda / nuksan))
+
 symbol = st.text_input("Share ka naam likho", "RELIANCE")
 
 if st.button("Check Karo"):
@@ -18,12 +27,8 @@ if st.button("Check Karo"):
         hl = data["High"] - data["Low"]
         hc = (data["High"] - data["Close"].shift()).abs()
         lc = (data["Low"] - data["Close"].shift()).abs()
-        tr = hl.combine(hc, max).combine(lc, max)
-        atr = tr.tail(14).mean()
-        badlav = data["Close"].diff()
-        fayda = badlav.where(badlav > 0, 0).tail(14).mean()
-        nuksan = (-badlav.where(badlav < 0, 0)).tail(14).mean()
-        rsi = 100 - (100 / (1 + fayda / nuksan)) if nuksan != 0 else 100
+        atr = hl.combine(hc, max).combine(lc, max).tail(14).mean()
+        rsi = rsi_nikalo(data)
         st.write("Aaj ka price:", round(price, 2))
         st.write("50 din ka average:", round(avg50, 2))
         st.write("200 din ka average:", round(avg200, 2))
@@ -56,11 +61,9 @@ if st.button("Check Karo"):
             st.write("Intraday data nahi mila")
         else:
             aaj = intra[intra.index.date == intra.index[-1].date()]
-            din_high = aaj["High"].max()
-            din_low = aaj["Low"].min()
             vwap = (aaj["Close"] * aaj["Volume"]).sum() / aaj["Volume"].sum()
-            st.write("Aaj ka High:", round(din_high, 2))
-            st.write("Aaj ka Low:", round(din_low, 2))
+            st.write("Aaj ka High:", round(aaj["High"].max(), 2))
+            st.write("Aaj ka Low:", round(aaj["Low"].min(), 2))
             st.write("VWAP:", round(vwap, 2))
             if price > vwap:
                 st.success("Intraday: Trend upar hai")
@@ -70,5 +73,24 @@ if st.button("Check Karo"):
             else:
                 st.warning("Intraday: Trend neeche hai")
                 st.write("Kharidna risky hai")
-                st.write("SL kharida hai to:", round(din_low, 2))
+                st.write("SL kharida hai to:", round(aaj["Low"].min(), 2))
                 st.write("Upar rukawat:", round(vwap, 2))
+
+st.subheader("Scanner - 10 bade share")
+if st.button("Scanner Chalao"):
+    shares = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT", "AXISBANK", "BHARTIARTL"]
+    for naam in shares:
+        d = yf.Ticker(naam + ".NS").history(period="1y")
+        if d.empty:
+            continue
+        p = d["Close"].iloc[-1]
+        a50 = d["Close"].tail(50).mean()
+        a200 = d["Close"].tail(200).mean()
+        r = rsi_nikalo(d)
+        if p > a50 and p > a200:
+            trend = "UPAR"
+        elif p < a50 and p < a200:
+            trend = "NEECHE"
+        else:
+            trend = "BEECH ME"
+        st.write(naam, "| Price:", round(p, 2), "| RSI:", round(r, 2), "| Trend:", trend)
