@@ -1,3 +1,9 @@
+def next_expiry(weekday):
+    today = now_ist().date()
+    days_ahead = (weekday - today.weekday()) % 7
+    expiry_date = today + timedelta(days=days_ahead)
+    return expiry_date.strftime("%d-%b-%Y")
+
 import math
 
 def option_premium(spot, strike, expiry_text, option_type):
@@ -22,3 +28,11 @@ def option_premium(spot, strike, expiry_text, option_type):
     else:
         premium = strike * math.exp(-rate * time_left) * normal_cdf(-d2) - spot * normal_cdf(-d1)
     return round(max(premium, 1), 2)
+
+EXPIRY_DAY = {
+    "NIFTY": 1,
+    "SENSEX": 3,
+    "BANKNIFTY": 1,
+    "MIDCAP NIFTY": 0,
+    "FINNIFTY": 1,
+}
