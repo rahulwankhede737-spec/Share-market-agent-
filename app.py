@@ -172,8 +172,6 @@ def fii_dii():
 
 def next_expiry(weekday):
         today = now_ist().date()
-    days = date - today
-    days = days.days
     ahead = (weekday - today.weekday()) % 7
     date = today + timedelta(days=ahead)
     return date.strftime("%d-%b-%Y")
@@ -190,4 +188,4 @@ def option_premium(spot, strike, expiry, kind):
         date = now_ist().date()
         date = date + timedelta(days=1)
     days = (date - now_ist().date()).days
-    days =
+    
